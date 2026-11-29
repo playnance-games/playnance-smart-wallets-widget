@@ -362,6 +362,19 @@ function attributionFields(attribution) {
 function failure(step, status) {
   return new Error(`Playblock ${step} failed with status ${status}`);
 }
+function tell(request, failure2) {
+  try {
+    request.report?.(failure2);
+  } catch {
+  }
+}
+function callDetail(raw) {
+  const text = raw.replace(/<[^>]*>/g, " ").replace(/\bBearer\s+\S+/gi, "Bearer ***").replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "***").replace(/\+\d[\d\s().-]{6,}\d/g, "***").replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g, "***").replace(/\s+/g, " ").trim().slice(0, 180);
+  return text || void 0;
+}
+async function bodyDetail(response) {
+  return callDetail(await response.text().catch(() => ""));
+}
 function toHex(text) {
   let hex = "0x";
   for (const byte of new TextEncoder().encode(text)) hex += byte.toString(16).padStart(2, "0");
@@ -371,38 +384,60 @@ async function playblockSignIn(request) {
   const base = request.apiUrl.replace(/\/+$/, "");
   const signInHeaders = { "content-type": "application/json" };
   if (request.idToken) signInHeaders.authorization = `Bearer ${request.idToken}`;
-  const signIn = await request.fetch(`${base}/signin`, {
-    method: "POST",
-    headers: signInHeaders,
-    body: JSON.stringify({
-      wallet: request.wallet,
-      uri: request.uri,
-      walletProvider: request.walletProvider,
-      appId: request.appId,
-      ...request.partnerRef ? { partnerRef: request.partnerRef } : {},
-      ...attributionFields(request.attribution),
-      ...request.email ? { email: request.email } : {},
-      ...request.avatarUrl ? { avatarUrl: request.avatarUrl } : {}
-    })
-  });
-  if (!signIn.ok) throw failure("sign-in", signIn.status);
+  let signIn;
+  try {
+    signIn = await request.fetch(`${base}/signin`, {
+      method: "POST",
+      headers: signInHeaders,
+      body: JSON.stringify({
+        wallet: request.wallet,
+        uri: request.uri,
+        walletProvider: request.walletProvider,
+        appId: request.appId,
+        ...request.partnerRef ? { partnerRef: request.partnerRef } : {},
+        ...attributionFields(request.attribution),
+        ...request.email ? { email: request.email } : {},
+        ...request.avatarUrl ? { avatarUrl: request.avatarUrl } : {}
+      })
+    });
+  } catch (error) {
+    tell(request, { step: "sign-in", status: 0, detail: error instanceof Error ? error.name : "Error" });
+    throw failure("sign-in", 0);
+  }
+  if (!signIn.ok) {
+    tell(request, { step: "sign-in", status: signIn.status, detail: await bodyDetail(signIn) });
+    throw failure("sign-in", signIn.status);
+  }
   const challenge = await signIn.json().catch(() => null);
   if (challenge?.id == null || typeof challenge.message !== "string") {
+    tell(request, { step: "sign-in", status: signIn.status, detail: "answered without a challenge" });
     throw new Error("Playblock sign-in answered without a challenge");
   }
   const serial = signIn.headers.get("serial");
   const signature = await request.sign(challenge.message);
   const verifyHeaders = { "content-type": "application/json" };
   if (serial) verifyHeaders.serial = serial;
-  const verify = await request.fetch(`${base}/signin/verify`, {
-    method: "POST",
-    headers: verifyHeaders,
-    body: JSON.stringify({ id: challenge.id, message: challenge.message, signature })
-  });
-  if (!verify.ok) throw failure("verification", verify.status);
+  let verify;
+  try {
+    verify = await request.fetch(`${base}/signin/verify`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: JSON.stringify({ id: challenge.id, message: challenge.message, signature })
+    });
+  } catch (error) {
+    tell(request, { step: "verification", status: 0, detail: error instanceof Error ? error.name : "Error" });
+    throw failure("verification", 0);
+  }
+  if (!verify.ok) {
+    tell(request, { step: "verification", status: verify.status, detail: await bodyDetail(verify) });
+    throw failure("verification", verify.status);
+  }
   const answer = await verify.json().catch(() => null);
   const accessToken = typeof answer?.token?.access_token === "string" ? answer.token.access_token.trim() : "";
-  if (!accessToken) throw new Error("Playblock verification answered without an access token");
+  if (!accessToken) {
+    tell(request, { step: "verification", status: verify.status, detail: "answered without an access token" });
+    throw new Error("Playblock verification answered without an access token");
+  }
   const record = (value) => value && typeof value === "object" ? value : {};
   return { accessToken, profile: record(answer?.profile), meta: record(answer?.meta) };
 }
@@ -707,11 +742,12 @@ var DESIGN_FRAMES = {
     shell: "display:block;width:min(440px,92vw);border:0;border-radius:28px;background:transparent;color-scheme:light;box-shadow:0 0 40px rgba(212,170,90,.28),0 24px 56px rgba(0,0,0,.75);",
     cancel: "position:absolute;top:14px;right:14px;z-index:2;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:1px solid rgba(212,170,90,.75);border-radius:50%;background:rgba(12,10,8,.9);color:#e8c98a;font:15px/1 Georgia,serif;min-height:0;overflow:hidden;cursor:pointer;"
   },
-  // The one light design: a lighter, blurred backdrop instead of the dark one.
+  // The site's black screen: a dimmed, blurred backdrop, a hairline ring around the card
+  // and a small boxed close key in the site's mono face.
   playnanceai: {
-    overlay: "position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(22,24,27,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);padding:24px;",
-    shell: "display:block;width:min(440px,92vw);border:0;border-radius:18px;background:transparent;color-scheme:light;box-shadow:0 24px 64px rgba(0,0,0,.35),0 0 0 1px rgba(22,24,27,.08);",
-    cancel: "position:absolute;top:14px;right:14px;z-index:2;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:1px solid rgba(22,24,27,.2);border-radius:8px;background:rgba(255,255,255,.9);color:#16181b;font:15px/1 'Courier New',Courier,monospace;min-height:0;overflow:hidden;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.08);"
+    overlay: "position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(10,9,8,.62);-webkit-backdrop-filter:blur(8px) saturate(.6);backdrop-filter:blur(8px) saturate(.6);padding:24px;",
+    shell: "display:block;width:min(440px,92vw);border:0;border-radius:18px;background:transparent;color-scheme:light;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 50px 90px -34px rgba(0,0,0,.75);",
+    cancel: "position:absolute;top:14px;right:14px;z-index:2;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:1px solid rgba(255,255,255,.22);border-radius:8px;background:rgba(17,17,19,.9);color:#c7c7cc;font:15px/1 ui-monospace,'SF Mono',Menlo,Consolas,monospace;min-height:0;overflow:hidden;cursor:pointer;"
   }
 };
 var THEMES = {
@@ -1597,7 +1633,17 @@ ensurePlayblock_fn = async function() {
       // MetaMask and Coinbase have no Playnance identity token; the signature proves the wallet.
       idToken: account ? __privateGet(this, _token)?.idToken : void 0,
       sign: async (message) => await this.provider.request({ method: "personal_sign", params: [toHex(message), state.address] }),
-      fetch: __privateGet(this, _fetch2)
+      fetch: __privateGet(this, _fetch2),
+      report: (failure2) => {
+        void __privateGet(this, _channel2).send({
+          type: "client_problem",
+          source: "playblock",
+          step: failure2.step,
+          status: failure2.status,
+          ...failure2.detail ? { detail: failure2.detail } : {}
+        }).catch(() => {
+        });
+      }
     });
     __privateSet(this, _playblockRequest, request);
   }

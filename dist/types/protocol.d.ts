@@ -94,6 +94,18 @@ export type KitRequest = {
 } | {
     type: "logout";
     forgetDevice?: boolean;
+}
+/**
+ * A call the kit made to another service failed. The frame writes it to the
+ * wallet service's log. `detail` is a short excerpt of the answer, never a
+ * token, an address or a number.
+ */
+ | {
+    type: "client_problem";
+    source: "playblock";
+    step: "sign-in" | "verification";
+    status: number;
+    detail?: string;
 };
 /** Ticket the wallet frame gives the kit for a sign-in window or modal iframe. */
 export type SignInLinkTicket = {
