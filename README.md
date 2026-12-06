@@ -75,6 +75,7 @@ Use a code from the list below. A regional form such as `pt-BR` or `zh_CN` is ma
 | `zh` | 中文 (简体) | `hi` | हिन्दी |
 | `ja` | 日本語 | `ar` | العربية |
 | `ko` | 한국어 | `he` | עברית |
+| `sv` | Svenska | `bn` | বাংলা |
 
 To change the language at runtime, for example from a site's language menu, call `setLanguage`. The mounted buttons update at once, and dialogs opened afterwards use the new language. `auth.language` is the one in use:
 

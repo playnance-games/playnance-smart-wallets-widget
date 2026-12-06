@@ -466,7 +466,9 @@ var LANGUAGES = [
   "uk",
   "id",
   "vi",
-  "th"
+  "th",
+  "sv",
+  "bn"
 ];
 var DEFAULT_LANGUAGE = "en";
 var ALIASES = { iw: "he", in: "id" };
@@ -989,6 +991,30 @@ var TEXTS = {
     confirmInWallet: "\u0E22\u0E37\u0E19\u0E22\u0E31\u0E19\u0E43\u0E19\u0E01\u0E23\u0E30\u0E40\u0E1B\u0E4B\u0E32\u0E02\u0E2D\u0E07\u0E04\u0E38\u0E13",
     closeConfirmation: "\u0E1B\u0E34\u0E14\u0E01\u0E32\u0E23\u0E22\u0E37\u0E19\u0E22\u0E31\u0E19",
     closeExport: "\u0E1B\u0E34\u0E14\u0E01\u0E32\u0E23\u0E2A\u0E48\u0E07\u0E2D\u0E2D\u0E01\u0E04\u0E35\u0E22\u0E4C\u0E2A\u0E48\u0E27\u0E19\u0E15\u0E31\u0E27"
+  },
+  sv: {
+    connect: "Anslut",
+    connected: "Ansluten",
+    exportKey: "Exportera privat nyckel",
+    signOut: "Logga ut",
+    walletAccount: "Pl\xE5nbokskonto",
+    connectWith: "Anslut med",
+    closeSignIn: "St\xE4ng inloggning",
+    confirmInWallet: "Bekr\xE4fta i din pl\xE5nbok",
+    closeConfirmation: "St\xE4ng bekr\xE4ftelse",
+    closeExport: "St\xE4ng export av privat nyckel"
+  },
+  bn: {
+    connect: "\u09B8\u0982\u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8",
+    connected: "\u09B8\u0982\u09AF\u09C1\u0995\u09CD\u09A4",
+    exportKey: "\u09AC\u09CD\u09AF\u0995\u09CD\u09A4\u09BF\u0997\u09A4 \u0995\u09C0 \u09B0\u09AA\u09CD\u09A4\u09BE\u09A8\u09BF \u0995\u09B0\u09C1\u09A8",
+    signOut: "\u09B8\u09BE\u0987\u09A8 \u0986\u0989\u099F",
+    walletAccount: "\u0993\u09AF\u09BC\u09BE\u09B2\u09C7\u099F \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F",
+    connectWith: "\u098F\u09B0 \u09B8\u09BE\u09A5\u09C7 \u09B8\u0982\u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8",
+    closeSignIn: "\u09B8\u09BE\u0987\u09A8-\u0987\u09A8 \u09AC\u09A8\u09CD\u09A7 \u0995\u09B0\u09C1\u09A8",
+    confirmInWallet: "\u0986\u09AA\u09A8\u09BE\u09B0 \u0993\u09AF\u09BC\u09BE\u09B2\u09C7\u099F\u09C7 \u09A8\u09BF\u09B6\u09CD\u099A\u09BF\u09A4 \u0995\u09B0\u09C1\u09A8",
+    closeConfirmation: "\u09A8\u09BF\u09B6\u09CD\u099A\u09BF\u09A4\u0995\u09B0\u09A3 \u09AC\u09A8\u09CD\u09A7 \u0995\u09B0\u09C1\u09A8",
+    closeExport: "\u09AC\u09CD\u09AF\u0995\u09CD\u09A4\u09BF\u0997\u09A4 \u0995\u09C0 \u09B0\u09AA\u09CD\u09A4\u09BE\u09A8\u09BF \u09AC\u09A8\u09CD\u09A7 \u0995\u09B0\u09C1\u09A8"
   }
 };
 function kitText(language, id) {
