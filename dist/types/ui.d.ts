@@ -5,6 +5,7 @@
  * what is typed or shown inside the wallet's own pages.
  */
 import { type SignInLinkTicket, type ExternalWallet, type SignInMethod } from "./protocol.js";
+import { type Language } from "./languages.js";
 import type { Eip1193Provider } from "./provider.js";
 export type ConnectDialogTheme = "light" | "dark";
 /**
@@ -40,6 +41,8 @@ export type OpenSignInOptions = {
     theme?: ConnectDialogTheme;
     /** Look of the card; `regular` or unset keeps the default card. */
     design?: ConnectDesign;
+    /** Language of the dialog's texts; unset is English. */
+    language?: Language;
     /** The wallet frame opens the letterbox; avoids open.html reaching through a sandboxed modal iframe. */
     prepareSignIn?: () => Promise<SignInLinkTicket>;
     /** Called when the user gives up on this page, so that the wallet closes its sign-in. */
@@ -80,13 +83,13 @@ export declare function openSignIn(options: OpenSignInOptions): Promise<OpenedSi
  * `cancel` runs if the user dismisses it without deciding. The page inside
  * reports its own decision over the wallet link; closing the widget is a refusal.
  */
-export declare function openConfirmation(walletOrigin: string, confirmId: string, cancel: () => void, theme?: ConnectDialogTheme): void;
+export declare function openConfirmation(walletOrigin: string, confirmId: string, cancel: () => void, theme?: ConnectDialogTheme, language?: Language): void;
 /**
  * Opens the wallet's export flow in a modal on this page. The iframe loads the
  * wallet origin (`export.html?embed=1`); the private key is shown only inside
  * that iframe and never reaches this page.
  */
-export declare function openExport(walletOrigin: string, address?: string, theme?: ConnectDialogTheme, design?: ConnectDesign): void;
+export declare function openExport(walletOrigin: string, address?: string, theme?: ConnectDialogTheme, design?: ConnectDesign, language?: Language): void;
 /**
  * The menu under a mounted button while the user is connected: who is signed
  * in, the wallet address, "Export private key" and "Sign out". Returns a
@@ -99,4 +102,6 @@ export declare function openAccountMenu(anchor: Element, options: {
     onExport?: () => void;
     onSignOut: () => void;
     onClose?: () => void;
+    /** Language of the menu's texts; unset is English. */
+    language?: Language;
 }): () => void;

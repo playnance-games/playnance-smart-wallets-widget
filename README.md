@@ -34,7 +34,7 @@ const auth = PlaynanceAuth.init({
 | Field | Values | What it does |
 | --- | --- | --- |
 | `mode` | `"light"` (default), `"dark"` | Light or dark colors. Used by the `regular` design. |
-| `design` | `"regular"` (default), `"space"`, `"cyberpunk"`, `"gta"`, `"bossclub"`, `"playnanceai"` | The card's look. `regular` follows `mode`. The others have a fixed look and ignore `mode`. `playnanceai` is the playnance.ai "Screen" look: a light card on a lit grey backdrop, with a mono type. Any other value is treated as `regular`. |
+| `design` | `"regular"` (default), `"space"`, `"cyberpunk"`, `"gta"`, `"bossclub"`, `"playnanceai"` | The card's look. `regular` follows `mode`. The others have a fixed look and ignore `mode`. `playnanceai` is the playnance.ai look: a near-black card on a black screen, a light primary button and a mono type. Any other value is treated as `regular`. |
 
 The design applies to the connect modal, to single-method connects (`connectTo`), and to the private-key export page.
 
@@ -45,6 +45,49 @@ auth.setUiConfig({ mode: "light" })   // or { design: "space" }
 ```
 
 `connectDialogTheme` is deprecated; use `uiConfig.mode` instead. Only `mode` and `design` exist. There is no field for title text, custom colors, logos or promotional content.
+
+## Choosing a language
+
+Set `language` in `init` to show the widget in another language. The default is `"en"`.
+
+```js
+const auth = PlaynanceAuth.init({
+  clientId: "your-client-id",
+  walletUrl: "https://wallet.example.com",
+  partnerRef: "YOUR_PARTNER_REF",
+  language: "es",
+})
+```
+
+It translates every text the user sees: the Connect and Connected buttons, the account menu, the sign-in page (email, SMS and Google, the code entry and its errors), the confirmation dialog and the private-key export page. The translations are bundled with the wallet, so nothing is sent to a translation service, and a page loads only the language it shows. Arabic and Hebrew are laid out right to left.
+
+Use a code from the list below. A regional form such as `pt-BR` or `zh_CN` is matched on its first part (`pt`, `zh`), and a code that is not in the list falls back to English. `PlaynanceAuth.LANGUAGES` holds the list.
+
+| Code | Language | Code | Language |
+| --- | --- | --- | --- |
+| `en` | English (default) | `nl` | Nederlands |
+| `es` | Español | `pl` | Polski |
+| `fr` | Français | `uk` | Українська |
+| `de` | Deutsch | `tr` | Türkçe |
+| `pt` | Português | `id` | Bahasa Indonesia |
+| `it` | Italiano | `vi` | Tiếng Việt |
+| `ru` | Русский | `th` | ไทย |
+| `zh` | 中文 (简体) | `hi` | हिन्दी |
+| `ja` | 日本語 | `ar` | العربية |
+| `ko` | 한국어 | `he` | עברית |
+
+To change the language at runtime, for example from a site's language menu, call `setLanguage`. The mounted buttons update at once, and dialogs opened afterwards use the new language. `auth.language` is the one in use:
+
+```js
+auth.setLanguage("fr")
+auth.language   // "fr"
+```
+
+Notes:
+
+- The translations are machine-made. Report a wrong or awkward text so it can be corrected in the catalog (`authentication/wallet/origin/src/i18n/locales/`).
+- A message that a service writes itself, such as a detail from the sign-in service, and a value your site passes in (an application name, the data of a call) are shown as they are.
+- The language is not remembered between visits. Pass it in `init` each time.
 
 ## Campaign attribution
 

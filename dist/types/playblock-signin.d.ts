@@ -66,6 +66,17 @@ export type PlayblockSignInRequest = {
     /** Has the wallet sign `message` and returns the signature. */
     sign: (message: string) => Promise<string>;
     fetch: typeof fetch;
+    /**
+     * Told when a call fails, before the error is thrown. The kit uses it to
+     * record the failure where operators can see it. It must not throw.
+     */
+    report?: (failure: PlayblockCallFailure) => void;
+};
+/** A Playblock call that failed. `status` 0 means it was not reached. `detail` is a short safe excerpt. */
+export type PlayblockCallFailure = {
+    step: "sign-in" | "verification";
+    status: number;
+    detail?: string;
 };
 /** `personal_sign` takes the message as hex. */
 export declare function toHex(text: string): string;

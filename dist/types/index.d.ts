@@ -36,6 +36,8 @@ export { PlaynanceAuthClient };
 export { ProviderRpcError } from "./channel.js";
 export { WalletProvider } from "./provider.js";
 export { PLAYBLOCK, formatUnits, parseUnits } from "./playblock.js";
+export { DEFAULT_LANGUAGE, LANGUAGES, normalizeLanguage } from "./languages.js";
+export type { Language } from "./languages.js";
 export type { AuthConnection, Balance, Transfer, ConnectDesign, ConnectDialogTheme, ConnectUiConfig, ConnectToOptions, InitOptions, PlayblockSession, Session, SigninAttribution, UserInfo, } from "./client.js";
 export type { Chain, Eip1193Provider, RequestArguments, Token } from "./provider.js";
 export type { WalletState, WalletUser } from "./protocol.js";

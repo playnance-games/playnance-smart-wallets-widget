@@ -1,6 +1,7 @@
 import { type WalletChannel } from "./channel.js";
 import { type ExternalWallet, type WalletUser } from "./protocol.js";
 import { type PlayblockSession, type SigninAttribution } from "./playblock-signin.js";
+import { DEFAULT_LANGUAGE, LANGUAGES, normalizeLanguage, type Language } from "./languages.js";
 import { WalletProvider, type Chain } from "./provider.js";
 import { type ConnectDesign, type ConnectDialogTheme } from "./ui.js";
 export type InitOptions = {
@@ -26,6 +27,14 @@ export type InitOptions = {
     uiConfig?: ConnectUiConfig;
     /** @deprecated Use `uiConfig.mode`. */
     connectDialogTheme?: ConnectDialogTheme;
+    /**
+     * Language of every text the widget shows: the connect button, the account
+     * menu, the sign-in dialog, the confirmation and the key export. A code such
+     * as `"fr"` or `"pt-BR"` (the part before the dash decides). Default `"en"`.
+     * A language the widget has no texts for is shown in English. See `LANGUAGES`
+     * for the list, and `setLanguage` to change it later.
+     */
+    language?: string;
     /**
      * Runs Playblock's sign-in and verify calls once a wallet is connected:
      * `POST {playblockApiUrl}/signin`, the wallet signs the challenge, then
@@ -54,13 +63,15 @@ export type InitOptions = {
     playblockApiUrl?: string;
 };
 export type { ConnectDesign, ConnectDialogTheme, PlayblockSession, SigninAttribution };
+export { DEFAULT_LANGUAGE, LANGUAGES, normalizeLanguage };
+export type { Language };
 /** Web3Auth-shaped whitelabel for the in-page connect modal (`@web3auth/modal`). */
 export type ConnectUiConfig = {
     mode?: ConnectDialogTheme;
     /**
      * Look of the connect card: `regular` (default, follows `mode`), `space`,
      * `cyberpunk`, `gta`, `bossclub` or `playnanceai` (the playnance.ai look, a
-     * light card). The named designs have a fixed look and
+     * black screen with a near-black card). The named designs have a fixed look and
      * ignore `mode`. Applies to the modal and to the single-method connects.
      */
     design?: ConnectDesign;
@@ -165,6 +176,13 @@ export declare class PlaynanceAuthClient {
     connect(): Promise<Session | null>;
     /** Updates modal/sign-in chrome before the next `connect()` (`uiConfig` on Web3Auth). */
     setUiConfig(config: ConnectUiConfig): void;
+    /** The language of the widget's texts, as the kit uses it (`"en"` when the one asked for is not supported). */
+    get language(): Language;
+    /**
+     * Changes the language of the widget's texts. Mounted buttons change at once;
+     * a dialog that is open keeps its language, and the next one uses the new one.
+     */
+    setLanguage(language: string): void;
     /**
      * No-modal flow (`@web3auth/no-modal` `connectTo`): opens the dialog for one
      * provider only, without the method chooser.

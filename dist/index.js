@@ -332,6 +332,19 @@ function attributionFields(attribution) {
 function failure(step, status) {
   return new Error(`Playblock ${step} failed with status ${status}`);
 }
+function tell(request, failure2) {
+  try {
+    request.report?.(failure2);
+  } catch {
+  }
+}
+function callDetail(raw) {
+  const text = raw.replace(/<[^>]*>/g, " ").replace(/\bBearer\s+\S+/gi, "Bearer ***").replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "***").replace(/\+\d[\d\s().-]{6,}\d/g, "***").replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g, "***").replace(/\s+/g, " ").trim().slice(0, 180);
+  return text || void 0;
+}
+async function bodyDetail(response) {
+  return callDetail(await response.text().catch(() => ""));
+}
 function toHex(text) {
   let hex = "0x";
   for (const byte of new TextEncoder().encode(text)) hex += byte.toString(16).padStart(2, "0");
@@ -341,40 +354,94 @@ async function playblockSignIn(request) {
   const base = request.apiUrl.replace(/\/+$/, "");
   const signInHeaders = { "content-type": "application/json" };
   if (request.idToken) signInHeaders.authorization = `Bearer ${request.idToken}`;
-  const signIn = await request.fetch(`${base}/signin`, {
-    method: "POST",
-    headers: signInHeaders,
-    body: JSON.stringify({
-      wallet: request.wallet,
-      uri: request.uri,
-      walletProvider: request.walletProvider,
-      appId: request.appId,
-      ...request.partnerRef ? { partnerRef: request.partnerRef } : {},
-      ...attributionFields(request.attribution),
-      ...request.email ? { email: request.email } : {},
-      ...request.avatarUrl ? { avatarUrl: request.avatarUrl } : {}
-    })
-  });
-  if (!signIn.ok) throw failure("sign-in", signIn.status);
+  let signIn;
+  try {
+    signIn = await request.fetch(`${base}/signin`, {
+      method: "POST",
+      headers: signInHeaders,
+      body: JSON.stringify({
+        wallet: request.wallet,
+        uri: request.uri,
+        walletProvider: request.walletProvider,
+        appId: request.appId,
+        ...request.partnerRef ? { partnerRef: request.partnerRef } : {},
+        ...attributionFields(request.attribution),
+        ...request.email ? { email: request.email } : {},
+        ...request.avatarUrl ? { avatarUrl: request.avatarUrl } : {}
+      })
+    });
+  } catch (error) {
+    tell(request, { step: "sign-in", status: 0, detail: error instanceof Error ? error.name : "Error" });
+    throw failure("sign-in", 0);
+  }
+  if (!signIn.ok) {
+    tell(request, { step: "sign-in", status: signIn.status, detail: await bodyDetail(signIn) });
+    throw failure("sign-in", signIn.status);
+  }
   const challenge = await signIn.json().catch(() => null);
   if (challenge?.id == null || typeof challenge.message !== "string") {
+    tell(request, { step: "sign-in", status: signIn.status, detail: "answered without a challenge" });
     throw new Error("Playblock sign-in answered without a challenge");
   }
   const serial = signIn.headers.get("serial");
   const signature = await request.sign(challenge.message);
   const verifyHeaders = { "content-type": "application/json" };
   if (serial) verifyHeaders.serial = serial;
-  const verify = await request.fetch(`${base}/signin/verify`, {
-    method: "POST",
-    headers: verifyHeaders,
-    body: JSON.stringify({ id: challenge.id, message: challenge.message, signature })
-  });
-  if (!verify.ok) throw failure("verification", verify.status);
+  let verify;
+  try {
+    verify = await request.fetch(`${base}/signin/verify`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: JSON.stringify({ id: challenge.id, message: challenge.message, signature })
+    });
+  } catch (error) {
+    tell(request, { step: "verification", status: 0, detail: error instanceof Error ? error.name : "Error" });
+    throw failure("verification", 0);
+  }
+  if (!verify.ok) {
+    tell(request, { step: "verification", status: verify.status, detail: await bodyDetail(verify) });
+    throw failure("verification", verify.status);
+  }
   const answer = await verify.json().catch(() => null);
   const accessToken = typeof answer?.token?.access_token === "string" ? answer.token.access_token.trim() : "";
-  if (!accessToken) throw new Error("Playblock verification answered without an access token");
+  if (!accessToken) {
+    tell(request, { step: "verification", status: verify.status, detail: "answered without an access token" });
+    throw new Error("Playblock verification answered without an access token");
+  }
   const record = (value) => value && typeof value === "object" ? value : {};
   return { accessToken, profile: record(answer?.profile), meta: record(answer?.meta) };
+}
+
+// authentication/wallet/kit/src/languages.ts
+var LANGUAGES = [
+  "en",
+  "es",
+  "fr",
+  "de",
+  "pt",
+  "it",
+  "ru",
+  "zh",
+  "ja",
+  "ko",
+  "hi",
+  "tr",
+  "ar",
+  "he",
+  "nl",
+  "pl",
+  "uk",
+  "id",
+  "vi",
+  "th"
+];
+var DEFAULT_LANGUAGE = "en";
+var ALIASES = { iw: "he", in: "id" };
+function normalizeLanguage(value) {
+  if (typeof value !== "string") return DEFAULT_LANGUAGE;
+  const primary = value.trim().toLowerCase().replace(/_/g, "-").split("-")[0];
+  const named = ALIASES[primary] ?? primary;
+  return LANGUAGES.includes(named) ? named : DEFAULT_LANGUAGE;
 }
 
 // authentication/wallet/kit/src/provider.ts
@@ -648,7 +715,257 @@ function normalizeQuantity(value) {
   throw new ProviderRpcError(ERRORS.invalidParams, "Transaction quantities must be hex strings");
 }
 
+// authentication/wallet/kit/src/texts.ts
+var TEXTS = {
+  en: {
+    connect: "Connect",
+    connected: "Connected",
+    exportKey: "Export private key",
+    signOut: "Sign out",
+    walletAccount: "Wallet account",
+    connectWith: "Connect with",
+    closeSignIn: "Close sign in",
+    confirmInWallet: "Confirm in your wallet",
+    closeConfirmation: "Close confirmation",
+    closeExport: "Close export private key"
+  },
+  es: {
+    connect: "Conectar",
+    connected: "Conectado",
+    exportKey: "Exportar clave privada",
+    signOut: "Cerrar sesi\xF3n",
+    walletAccount: "Cuenta de la billetera",
+    connectWith: "Conectar con",
+    closeSignIn: "Cerrar inicio de sesi\xF3n",
+    confirmInWallet: "Confirma en tu billetera",
+    closeConfirmation: "Cerrar confirmaci\xF3n",
+    closeExport: "Cerrar exportaci\xF3n de clave privada"
+  },
+  fr: {
+    connect: "Se connecter",
+    connected: "Connect\xE9",
+    exportKey: "Exporter la cl\xE9 priv\xE9e",
+    signOut: "Se d\xE9connecter",
+    walletAccount: "Compte du portefeuille",
+    connectWith: "Se connecter avec",
+    closeSignIn: "Fermer la connexion",
+    confirmInWallet: "Confirmez dans votre portefeuille",
+    closeConfirmation: "Fermer la confirmation",
+    closeExport: "Fermer l'exportation de la cl\xE9 priv\xE9e"
+  },
+  de: {
+    connect: "Verbinden",
+    connected: "Verbunden",
+    exportKey: "Privaten Schl\xFCssel exportieren",
+    signOut: "Abmelden",
+    walletAccount: "Wallet-Konto",
+    connectWith: "Verbinden mit",
+    closeSignIn: "Anmeldung schlie\xDFen",
+    confirmInWallet: "In deiner Wallet best\xE4tigen",
+    closeConfirmation: "Best\xE4tigung schlie\xDFen",
+    closeExport: "Export des privaten Schl\xFCssels schlie\xDFen"
+  },
+  pt: {
+    connect: "Conectar",
+    connected: "Conectado",
+    exportKey: "Exportar chave privada",
+    signOut: "Sair",
+    walletAccount: "Conta da carteira",
+    connectWith: "Conectar com",
+    closeSignIn: "Fechar in\xEDcio de sess\xE3o",
+    confirmInWallet: "Confirme na sua carteira",
+    closeConfirmation: "Fechar confirma\xE7\xE3o",
+    closeExport: "Fechar exporta\xE7\xE3o da chave privada"
+  },
+  it: {
+    connect: "Connetti",
+    connected: "Connesso",
+    exportKey: "Esporta la chiave privata",
+    signOut: "Esci",
+    walletAccount: "Account del portafoglio",
+    connectWith: "Connetti con",
+    closeSignIn: "Chiudi l'accesso",
+    confirmInWallet: "Conferma nel tuo portafoglio",
+    closeConfirmation: "Chiudi la conferma",
+    closeExport: "Chiudi l'esportazione della chiave privata"
+  },
+  ru: {
+    connect: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F",
+    connected: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
+    exportKey: "\u042D\u043A\u0441\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u044B\u0439 \u043A\u043B\u044E\u0447",
+    signOut: "\u0412\u044B\u0439\u0442\u0438",
+    walletAccount: "\u0410\u043A\u043A\u0430\u0443\u043D\u0442 \u043A\u043E\u0448\u0435\u043B\u044C\u043A\u0430",
+    connectWith: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u0447\u0435\u0440\u0435\u0437",
+    closeSignIn: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u0432\u0445\u043E\u0434",
+    confirmInWallet: "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u0432 \u043A\u043E\u0448\u0435\u043B\u044C\u043A\u0435",
+    closeConfirmation: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435",
+    closeExport: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u044D\u043A\u0441\u043F\u043E\u0440\u0442 \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u043E\u0433\u043E \u043A\u043B\u044E\u0447\u0430"
+  },
+  zh: {
+    connect: "\u8FDE\u63A5",
+    connected: "\u5DF2\u8FDE\u63A5",
+    exportKey: "\u5BFC\u51FA\u79C1\u94A5",
+    signOut: "\u9000\u51FA\u767B\u5F55",
+    walletAccount: "\u94B1\u5305\u8D26\u6237",
+    connectWith: "\u8FDE\u63A5\u65B9\u5F0F",
+    closeSignIn: "\u5173\u95ED\u767B\u5F55",
+    confirmInWallet: "\u8BF7\u5728\u94B1\u5305\u4E2D\u786E\u8BA4",
+    closeConfirmation: "\u5173\u95ED\u786E\u8BA4",
+    closeExport: "\u5173\u95ED\u5BFC\u51FA\u79C1\u94A5"
+  },
+  ja: {
+    connect: "\u63A5\u7D9A",
+    connected: "\u63A5\u7D9A\u6E08\u307F",
+    exportKey: "\u79D8\u5BC6\u9375\u3092\u30A8\u30AF\u30B9\u30DD\u30FC\u30C8",
+    signOut: "\u30B5\u30A4\u30F3\u30A2\u30A6\u30C8",
+    walletAccount: "\u30A6\u30A9\u30EC\u30C3\u30C8\u30A2\u30AB\u30A6\u30F3\u30C8",
+    connectWith: "\u63A5\u7D9A\u65B9\u6CD5",
+    closeSignIn: "\u30B5\u30A4\u30F3\u30A4\u30F3\u3092\u9589\u3058\u308B",
+    confirmInWallet: "\u30A6\u30A9\u30EC\u30C3\u30C8\u3067\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044",
+    closeConfirmation: "\u78BA\u8A8D\u3092\u9589\u3058\u308B",
+    closeExport: "\u79D8\u5BC6\u9375\u306E\u30A8\u30AF\u30B9\u30DD\u30FC\u30C8\u3092\u9589\u3058\u308B"
+  },
+  ko: {
+    connect: "\uC5F0\uACB0",
+    connected: "\uC5F0\uACB0\uB428",
+    exportKey: "\uAC1C\uC778 \uD0A4 \uB0B4\uBCF4\uB0B4\uAE30",
+    signOut: "\uB85C\uADF8\uC544\uC6C3",
+    walletAccount: "\uC9C0\uAC11 \uACC4\uC815",
+    connectWith: "\uC5F0\uACB0 \uBC29\uBC95",
+    closeSignIn: "\uB85C\uADF8\uC778 \uB2EB\uAE30",
+    confirmInWallet: "\uC9C0\uAC11\uC5D0\uC11C \uD655\uC778\uD558\uC138\uC694",
+    closeConfirmation: "\uD655\uC778 \uB2EB\uAE30",
+    closeExport: "\uAC1C\uC778 \uD0A4 \uB0B4\uBCF4\uB0B4\uAE30 \uB2EB\uAE30"
+  },
+  hi: {
+    connect: "\u0915\u0928\u0947\u0915\u094D\u091F \u0915\u0930\u0947\u0902",
+    connected: "\u0915\u0928\u0947\u0915\u094D\u091F \u0939\u094B \u0917\u092F\u093E",
+    exportKey: "\u0928\u093F\u091C\u0940 \u0915\u0941\u0902\u091C\u0940 \u0928\u093F\u0930\u094D\u092F\u093E\u0924 \u0915\u0930\u0947\u0902",
+    signOut: "\u0938\u093E\u0907\u0928 \u0906\u0909\u091F \u0915\u0930\u0947\u0902",
+    walletAccount: "\u0935\u0949\u0932\u0947\u091F \u0916\u093E\u0924\u093E",
+    connectWith: "\u0907\u0938\u0938\u0947 \u0915\u0928\u0947\u0915\u094D\u091F \u0915\u0930\u0947\u0902",
+    closeSignIn: "\u0938\u093E\u0907\u0928 \u0907\u0928 \u092C\u0902\u0926 \u0915\u0930\u0947\u0902",
+    confirmInWallet: "\u0905\u092A\u0928\u0947 \u0935\u0949\u0932\u0947\u091F \u092E\u0947\u0902 \u092A\u0941\u0937\u094D\u091F\u093F \u0915\u0930\u0947\u0902",
+    closeConfirmation: "\u092A\u0941\u0937\u094D\u091F\u093F \u092C\u0902\u0926 \u0915\u0930\u0947\u0902",
+    closeExport: "\u0928\u093F\u091C\u0940 \u0915\u0941\u0902\u091C\u0940 \u0928\u093F\u0930\u094D\u092F\u093E\u0924 \u092C\u0902\u0926 \u0915\u0930\u0947\u0902"
+  },
+  tr: {
+    connect: "Ba\u011Flan",
+    connected: "Ba\u011Fland\u0131",
+    exportKey: "\xD6zel anahtar\u0131 d\u0131\u015Fa aktar",
+    signOut: "\xC7\u0131k\u0131\u015F yap",
+    walletAccount: "C\xFCzdan hesab\u0131",
+    connectWith: "\u015Eununla ba\u011Flan",
+    closeSignIn: "Giri\u015Fi kapat",
+    confirmInWallet: "C\xFCzdan\u0131nda onayla",
+    closeConfirmation: "Onay\u0131 kapat",
+    closeExport: "\xD6zel anahtar d\u0131\u015Fa aktarmay\u0131 kapat"
+  },
+  ar: {
+    connect: "\u0627\u062A\u0635\u0627\u0644",
+    connected: "\u0645\u062A\u0635\u0644",
+    exportKey: "\u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u0627\u0635",
+    signOut: "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062E\u0631\u0648\u062C",
+    walletAccount: "\u062D\u0633\u0627\u0628 \u0627\u0644\u0645\u062D\u0641\u0638\u0629",
+    connectWith: "\u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0639\u0628\u0631",
+    closeSignIn: "\u0625\u063A\u0644\u0627\u0642 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644",
+    confirmInWallet: "\u0623\u0643\u0651\u062F \u0641\u064A \u0645\u062D\u0641\u0638\u062A\u0643",
+    closeConfirmation: "\u0625\u063A\u0644\u0627\u0642 \u0627\u0644\u062A\u0623\u0643\u064A\u062F",
+    closeExport: "\u0625\u063A\u0644\u0627\u0642 \u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u0627\u0635"
+  },
+  he: {
+    connect: "\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA",
+    connected: "\u05DE\u05D7\u05D5\u05D1\u05E8",
+    exportKey: "\u05D9\u05D9\u05E6\u05D5\u05D0 \u05D4\u05DE\u05E4\u05EA\u05D7 \u05D4\u05E4\u05E8\u05D8\u05D9",
+    signOut: "\u05D4\u05EA\u05E0\u05EA\u05E7\u05D5\u05EA",
+    walletAccount: "\u05D7\u05E9\u05D1\u05D5\u05DF \u05D4\u05D0\u05E8\u05E0\u05E7",
+    connectWith: "\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05D1\u05D0\u05DE\u05E6\u05E2\u05D5\u05EA",
+    closeSignIn: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA",
+    confirmInWallet: "\u05D0\u05E9\u05E8\u05D5 \u05D1\u05D0\u05E8\u05E0\u05E7 \u05E9\u05DC\u05DB\u05DD",
+    closeConfirmation: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05D0\u05D9\u05E9\u05D5\u05E8",
+    closeExport: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D9\u05D9\u05E6\u05D5\u05D0 \u05D4\u05DE\u05E4\u05EA\u05D7 \u05D4\u05E4\u05E8\u05D8\u05D9"
+  },
+  nl: {
+    connect: "Verbinden",
+    connected: "Verbonden",
+    exportKey: "Priv\xE9sleutel exporteren",
+    signOut: "Uitloggen",
+    walletAccount: "Walletaccount",
+    connectWith: "Verbinden met",
+    closeSignIn: "Inloggen sluiten",
+    confirmInWallet: "Bevestig in je wallet",
+    closeConfirmation: "Bevestiging sluiten",
+    closeExport: "Export van priv\xE9sleutel sluiten"
+  },
+  pl: {
+    connect: "Po\u0142\u0105cz",
+    connected: "Po\u0142\u0105czono",
+    exportKey: "Eksportuj klucz prywatny",
+    signOut: "Wyloguj si\u0119",
+    walletAccount: "Konto portfela",
+    connectWith: "Po\u0142\u0105cz przez",
+    closeSignIn: "Zamknij logowanie",
+    confirmInWallet: "Potwierd\u017A w swoim portfelu",
+    closeConfirmation: "Zamknij potwierdzenie",
+    closeExport: "Zamknij eksport klucza prywatnego"
+  },
+  uk: {
+    connect: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0438\u0441\u044F",
+    connected: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
+    exportKey: "\u0415\u043A\u0441\u043F\u043E\u0440\u0442\u0443\u0432\u0430\u0442\u0438 \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u0438\u0439 \u043A\u043B\u044E\u0447",
+    signOut: "\u0412\u0438\u0439\u0442\u0438",
+    walletAccount: "\u041E\u0431\u043B\u0456\u043A\u043E\u0432\u0438\u0439 \u0437\u0430\u043F\u0438\u0441 \u0433\u0430\u043C\u0430\u043D\u0446\u044F",
+    connectWith: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0438\u0441\u044F \u0447\u0435\u0440\u0435\u0437",
+    closeSignIn: "\u0417\u0430\u043A\u0440\u0438\u0442\u0438 \u0432\u0445\u0456\u0434",
+    confirmInWallet: "\u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u044C\u0442\u0435 \u0443 \u0441\u0432\u043E\u0454\u043C\u0443 \u0433\u0430\u043C\u0430\u043D\u0446\u0456",
+    closeConfirmation: "\u0417\u0430\u043A\u0440\u0438\u0442\u0438 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    closeExport: "\u0417\u0430\u043A\u0440\u0438\u0442\u0438 \u0435\u043A\u0441\u043F\u043E\u0440\u0442 \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u043E\u0433\u043E \u043A\u043B\u044E\u0447\u0430"
+  },
+  id: {
+    connect: "Hubungkan",
+    connected: "Terhubung",
+    exportKey: "Ekspor kunci pribadi",
+    signOut: "Keluar",
+    walletAccount: "Akun dompet",
+    connectWith: "Hubungkan dengan",
+    closeSignIn: "Tutup masuk",
+    confirmInWallet: "Konfirmasi di dompet Anda",
+    closeConfirmation: "Tutup konfirmasi",
+    closeExport: "Tutup ekspor kunci pribadi"
+  },
+  vi: {
+    connect: "K\u1EBFt n\u1ED1i",
+    connected: "\u0110\xE3 k\u1EBFt n\u1ED1i",
+    exportKey: "Xu\u1EA5t kh\xF3a ri\xEAng t\u01B0",
+    signOut: "\u0110\u0103ng xu\u1EA5t",
+    walletAccount: "T\xE0i kho\u1EA3n v\xED",
+    connectWith: "K\u1EBFt n\u1ED1i b\u1EB1ng",
+    closeSignIn: "\u0110\xF3ng \u0111\u0103ng nh\u1EADp",
+    confirmInWallet: "X\xE1c nh\u1EADn trong v\xED c\u1EE7a b\u1EA1n",
+    closeConfirmation: "\u0110\xF3ng x\xE1c nh\u1EADn",
+    closeExport: "\u0110\xF3ng xu\u1EA5t kh\xF3a ri\xEAng t\u01B0"
+  },
+  th: {
+    connect: "\u0E40\u0E0A\u0E37\u0E48\u0E2D\u0E21\u0E15\u0E48\u0E2D",
+    connected: "\u0E40\u0E0A\u0E37\u0E48\u0E2D\u0E21\u0E15\u0E48\u0E2D\u0E41\u0E25\u0E49\u0E27",
+    exportKey: "\u0E2A\u0E48\u0E07\u0E2D\u0E2D\u0E01\u0E04\u0E35\u0E22\u0E4C\u0E2A\u0E48\u0E27\u0E19\u0E15\u0E31\u0E27",
+    signOut: "\u0E2D\u0E2D\u0E01\u0E08\u0E32\u0E01\u0E23\u0E30\u0E1A\u0E1A",
+    walletAccount: "\u0E1A\u0E31\u0E0D\u0E0A\u0E35\u0E01\u0E23\u0E30\u0E40\u0E1B\u0E4B\u0E32",
+    connectWith: "\u0E40\u0E0A\u0E37\u0E48\u0E2D\u0E21\u0E15\u0E48\u0E2D\u0E14\u0E49\u0E27\u0E22",
+    closeSignIn: "\u0E1B\u0E34\u0E14\u0E01\u0E32\u0E23\u0E25\u0E07\u0E0A\u0E37\u0E48\u0E2D\u0E40\u0E02\u0E49\u0E32\u0E43\u0E0A\u0E49",
+    confirmInWallet: "\u0E22\u0E37\u0E19\u0E22\u0E31\u0E19\u0E43\u0E19\u0E01\u0E23\u0E30\u0E40\u0E1B\u0E4B\u0E32\u0E02\u0E2D\u0E07\u0E04\u0E38\u0E13",
+    closeConfirmation: "\u0E1B\u0E34\u0E14\u0E01\u0E32\u0E23\u0E22\u0E37\u0E19\u0E22\u0E31\u0E19",
+    closeExport: "\u0E1B\u0E34\u0E14\u0E01\u0E32\u0E23\u0E2A\u0E48\u0E07\u0E2D\u0E2D\u0E01\u0E04\u0E35\u0E22\u0E4C\u0E2A\u0E48\u0E27\u0E19\u0E15\u0E31\u0E27"
+  }
+};
+function kitText(language, id) {
+  return (TEXTS[language] ?? TEXTS[DEFAULT_LANGUAGE])[id];
+}
+
 // authentication/wallet/kit/src/ui.ts
+function setLanguageParam(query, language) {
+  if (language && language !== DEFAULT_LANGUAGE) query.set("lang", language);
+}
 var CONNECT_DESIGNS = [
   "regular",
   "space",
@@ -677,11 +994,12 @@ var DESIGN_FRAMES = {
     shell: "display:block;width:min(440px,92vw);border:0;border-radius:28px;background:transparent;color-scheme:light;box-shadow:0 0 40px rgba(212,170,90,.28),0 24px 56px rgba(0,0,0,.75);",
     cancel: "position:absolute;top:14px;right:14px;z-index:2;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:1px solid rgba(212,170,90,.75);border-radius:50%;background:rgba(12,10,8,.9);color:#e8c98a;font:15px/1 Georgia,serif;min-height:0;overflow:hidden;cursor:pointer;"
   },
-  // The one light design: a lighter, blurred backdrop instead of the dark one.
+  // The site's black screen: a dimmed, blurred backdrop, a hairline ring around the card
+  // and a small boxed close key in the site's mono face.
   playnanceai: {
-    overlay: "position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(22,24,27,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);padding:24px;",
-    shell: "display:block;width:min(440px,92vw);border:0;border-radius:18px;background:transparent;color-scheme:light;box-shadow:0 24px 64px rgba(0,0,0,.35),0 0 0 1px rgba(22,24,27,.08);",
-    cancel: "position:absolute;top:14px;right:14px;z-index:2;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:1px solid rgba(22,24,27,.2);border-radius:8px;background:rgba(255,255,255,.9);color:#16181b;font:15px/1 'Courier New',Courier,monospace;min-height:0;overflow:hidden;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.08);"
+    overlay: "position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(10,9,8,.62);-webkit-backdrop-filter:blur(8px) saturate(.6);backdrop-filter:blur(8px) saturate(.6);padding:24px;",
+    shell: "display:block;width:min(440px,92vw);border:0;border-radius:18px;background:transparent;color-scheme:light;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 50px 90px -34px rgba(0,0,0,.75);",
+    cancel: "position:absolute;top:14px;right:14px;z-index:2;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:1px solid rgba(255,255,255,.22);border-radius:8px;background:rgba(17,17,19,.9);color:#c7c7cc;font:15px/1 ui-monospace,'SF Mono',Menlo,Consolas,monospace;min-height:0;overflow:hidden;cursor:pointer;"
   }
 };
 var THEMES = {
@@ -725,6 +1043,7 @@ async function openSignInWindow(options, target) {
   if (options.theme === "dark") query.set("theme", "dark");
   const design = namedDesign(options.design);
   if (design) query.set("design", design);
+  setLanguageParam(query, options.language);
   try {
     if (target.closed) {
       options.cancel?.();
@@ -768,6 +1087,7 @@ function openSignInCard(options) {
     if (options.hint) query.set("hint", options.hint);
     if (theme === "dark") query.set("theme", "dark");
     if (design) query.set("design", design);
+    setLanguageParam(query, options.language);
     return query;
   };
   const launcherQuery = () => {
@@ -797,7 +1117,7 @@ function openSignInCard(options) {
       const host = document.createElement("div");
       host.style.cssText = "position:relative;display:flex;max-width:100%;max-height:100%;";
       const frame = document.createElement("iframe");
-      frame.title = "Connect with";
+      frame.title = kitText(options.language ?? DEFAULT_LANGUAGE, "connectWith");
       frame.src = url;
       frame.style.cssText = `${styles.shell}position:absolute;visibility:hidden;pointer-events:none;height:720px;max-height:calc(100vh - 48px);`;
       frame.referrerPolicy = "no-referrer";
@@ -808,7 +1128,7 @@ function openSignInCard(options) {
       );
       const dismiss = document.createElement("button");
       dismiss.type = "button";
-      dismiss.setAttribute("aria-label", "Close sign in");
+      dismiss.setAttribute("aria-label", kitText(options.language ?? DEFAULT_LANGUAGE, "closeSignIn"));
       dismiss.textContent = "\xD7";
       dismiss.style.cssText = styles.cancel;
       let settled = false;
@@ -888,11 +1208,12 @@ function walletFrame() {
     return null;
   }
 }
-function openConfirmation(walletOrigin, confirmId, cancel, theme) {
+function openConfirmation(walletOrigin, confirmId, cancel, theme, language = DEFAULT_LANGUAGE) {
   const mode = theme === "dark" ? "dark" : "light";
   const styles = THEMES[mode];
   const query = new URLSearchParams({ to: "confirm", origin: window.location.origin });
   if (mode === "dark") query.set("theme", "dark");
+  setLanguageParam(query, language);
   const url = `${walletOrigin}${PATHS.open}?${query}#${confirmId}`;
   const overlay = document.createElement("div");
   overlay.style.cssText = styles.overlay;
@@ -901,14 +1222,14 @@ function openConfirmation(walletOrigin, confirmId, cancel, theme) {
   const host = document.createElement("div");
   host.style.cssText = "position:relative;display:flex;max-width:100%;max-height:100%;";
   const frame = document.createElement("iframe");
-  frame.title = "Confirm in your wallet";
+  frame.title = kitText(language, "confirmInWallet");
   frame.src = url;
   frame.style.cssText = `${styles.shell}min-height:0;height:280px;max-height:calc(100vh - 48px);`;
   frame.referrerPolicy = "no-referrer";
   frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
   const dismiss = document.createElement("button");
   dismiss.type = "button";
-  dismiss.setAttribute("aria-label", "Close confirmation");
+  dismiss.setAttribute("aria-label", kitText(language, "closeConfirmation"));
   dismiss.textContent = "\xD7";
   dismiss.style.cssText = styles.cancel;
   let settled = false;
@@ -944,13 +1265,14 @@ function openConfirmation(walletOrigin, confirmId, cancel, theme) {
   overlay.appendChild(host);
   document.body.appendChild(overlay);
 }
-function openExport(walletOrigin, address, theme, design) {
+function openExport(walletOrigin, address, theme, design, language = DEFAULT_LANGUAGE) {
   const named = namedDesign(design);
   const styles = named ? { ...THEMES.dark, ...DESIGN_FRAMES[named] } : THEMES[theme === "dark" ? "dark" : "light"];
   const query = new URLSearchParams({ embed: "1", origin: window.location.origin });
   if (address) query.set("address", address);
   if (theme === "dark") query.set("theme", "dark");
   if (named) query.set("design", named);
+  setLanguageParam(query, language);
   const url = `${walletOrigin}${PATHS.export}?${query}`;
   const overlay = document.createElement("div");
   overlay.style.cssText = styles.overlay;
@@ -959,7 +1281,7 @@ function openExport(walletOrigin, address, theme, design) {
   const host = document.createElement("div");
   host.style.cssText = "position:relative;display:flex;max-width:100%;max-height:100%;";
   const frame = document.createElement("iframe");
-  frame.title = "Export private key";
+  frame.title = kitText(language, "exportKey");
   frame.src = url;
   frame.style.cssText = `${styles.shell}min-height:0;height:280px;max-height:calc(100vh - 48px);width:min(520px,92vw);`;
   frame.referrerPolicy = "no-referrer";
@@ -970,7 +1292,7 @@ function openExport(walletOrigin, address, theme, design) {
   );
   const dismiss = document.createElement("button");
   dismiss.type = "button";
-  dismiss.setAttribute("aria-label", "Close export private key");
+  dismiss.setAttribute("aria-label", kitText(language, "closeExport"));
   dismiss.textContent = "\xD7";
   dismiss.style.cssText = styles.cancel;
   const finish = () => {
@@ -1007,9 +1329,10 @@ function openExport(walletOrigin, address, theme, design) {
   document.body.appendChild(overlay);
 }
 function openAccountMenu(anchor, options) {
+  const language = options.language ?? DEFAULT_LANGUAGE;
   const menu = document.createElement("div");
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", "Wallet account");
+  menu.setAttribute("aria-label", kitText(language, "walletAccount"));
   menu.dataset.playnance = "account-menu";
   const box = anchor.getBoundingClientRect();
   const width = 260;
@@ -1048,8 +1371,8 @@ function openAccountMenu(anchor, options) {
     return node;
   };
   menu.append(who, address);
-  if (options.onExport) menu.append(item("Export private key", "export-key", PLAIN, options.onExport));
-  menu.append(item("Sign out", "sign-out", PLAIN, options.onSignOut));
+  if (options.onExport) menu.append(item(kitText(language, "exportKey"), "export-key", PLAIN, options.onExport));
+  menu.append(item(kitText(language, "signOut"), "sign-out", PLAIN, options.onSignOut));
   document.body.appendChild(menu);
   document.addEventListener("keydown", onKeyDown);
   document.addEventListener("click", onOutside, true);
@@ -1070,7 +1393,7 @@ var CONNECTIONS = {
 var EXTERNAL_KEY = "playnance-wallet-external";
 var PLAYBLOCK_KEY = "playnance-wallet-playblock";
 var TOKEN_RENEW_SECONDS = 5 * 60;
-var _walletOrigin, _clientId, _autoSignInVerify, _partnerRef, _attribution, _playblockApiUrl, _fetch2, _uiConfig, _channel2, _listeners2, _events, _state2, _token, _tokenRequest, _playblock, _playblockRequest, _pendingConnect, _abortSignIn, _signInActive, _windowCount, _external2, _externalUnlisten, _PlaynanceAuthClient_instances, onChain_fn, dialogTheme_fn, connect_fn, emit_fn2, apply_fn, ensureToken_fn, sessionForSite_fn, ensurePlayblock_fn, externalSession_fn, askExternal_fn, adoptExternal_fn, watchExternal_fn, restoreExternal_fn, rememberExternal_fn, clearExternal_fn, sessionPayload_fn;
+var _walletOrigin, _clientId, _autoSignInVerify, _partnerRef, _attribution, _playblockApiUrl, _fetch2, _uiConfig, _language, _languageListeners, _channel2, _listeners2, _events, _state2, _token, _tokenRequest, _playblock, _playblockRequest, _pendingConnect, _abortSignIn, _signInActive, _windowCount, _external2, _externalUnlisten, _PlaynanceAuthClient_instances, onChain_fn, dialogTheme_fn, connect_fn, emit_fn2, apply_fn, ensureToken_fn, sessionForSite_fn, ensurePlayblock_fn, externalSession_fn, askExternal_fn, adoptExternal_fn, watchExternal_fn, restoreExternal_fn, rememberExternal_fn, clearExternal_fn, sessionPayload_fn;
 var PlaynanceAuthClient = class {
   constructor(options, channel, deps = {}) {
     __privateAdd(this, _PlaynanceAuthClient_instances);
@@ -1086,6 +1409,9 @@ var PlaynanceAuthClient = class {
     __privateAdd(this, _playblockApiUrl);
     __privateAdd(this, _fetch2);
     __privateAdd(this, _uiConfig);
+    __privateAdd(this, _language);
+    /** Repaint the mounted buttons when the language changes. */
+    __privateAdd(this, _languageListeners, /* @__PURE__ */ new Set());
     __privateAdd(this, _channel2);
     __privateAdd(this, _listeners2, []);
     __privateAdd(this, _events, /* @__PURE__ */ new Map());
@@ -1118,10 +1444,11 @@ var PlaynanceAuthClient = class {
     __privateSet(this, _fetch2, deps.fetch ?? ((input, init2) => fetch(input, init2)));
     __privateSet(this, _uiConfig, { ...options.uiConfig });
     if (options.connectDialogTheme) __privateGet(this, _uiConfig).mode = options.connectDialogTheme;
+    __privateSet(this, _language, normalizeLanguage(options.language));
     __privateSet(this, _channel2, channel ?? createFrameChannel({
       walletOrigin: __privateGet(this, _walletOrigin),
       clientId: __privateGet(this, _clientId),
-      onConfirm: (confirmId, cancel) => openConfirmation(__privateGet(this, _walletOrigin), confirmId, cancel, __privateMethod(this, _PlaynanceAuthClient_instances, dialogTheme_fn).call(this))
+      onConfirm: (confirmId, cancel) => openConfirmation(__privateGet(this, _walletOrigin), confirmId, cancel, __privateMethod(this, _PlaynanceAuthClient_instances, dialogTheme_fn).call(this), __privateGet(this, _language))
     }));
     this.provider = new WalletProvider({
       channel: __privateGet(this, _channel2),
@@ -1158,6 +1485,20 @@ var PlaynanceAuthClient = class {
   /** Updates modal/sign-in chrome before the next `connect()` (`uiConfig` on Web3Auth). */
   setUiConfig(config) {
     __privateSet(this, _uiConfig, { ...__privateGet(this, _uiConfig), ...config });
+  }
+  /** The language of the widget's texts, as the kit uses it (`"en"` when the one asked for is not supported). */
+  get language() {
+    return __privateGet(this, _language);
+  }
+  /**
+   * Changes the language of the widget's texts. Mounted buttons change at once;
+   * a dialog that is open keeps its language, and the next one uses the new one.
+   */
+  setLanguage(language) {
+    const next = normalizeLanguage(language);
+    if (next === __privateGet(this, _language)) return;
+    __privateSet(this, _language, next);
+    for (const listener of [...__privateGet(this, _languageListeners)]) listener();
   }
   /**
    * No-modal flow (`@web3auth/no-modal` `connectTo`): opens the dialog for one
@@ -1267,7 +1608,8 @@ var PlaynanceAuthClient = class {
       __privateGet(this, _walletOrigin),
       __privateGet(this, _state2).status === "connected" ? __privateGet(this, _state2).address : void 0,
       __privateMethod(this, _PlaynanceAuthClient_instances, dialogTheme_fn).call(this),
-      __privateGet(this, _uiConfig).design
+      __privateGet(this, _uiConfig).design,
+      __privateGet(this, _language)
     );
   }
   /**
@@ -1335,9 +1677,11 @@ var PlaynanceAuthClient = class {
     const button = document.querySelector(selector);
     if (!button) throw new Error(`PlaynanceAuth.mount: ${selector} not found`);
     let closeMenu = null;
+    let lastSession = null;
     const paint = (session) => {
+      lastSession = session;
       const user = session?.user;
-      button.textContent = user ? user.email || user.phone || shortAddress(user.id) : "Connect";
+      button.textContent = user ? user.email || user.phone || shortAddress(user.id) : kitText(__privateGet(this, _language), "connect");
       button.setAttribute("aria-haspopup", user ? "menu" : "dialog");
       closeMenu?.();
       closeMenu = null;
@@ -1348,14 +1692,16 @@ var PlaynanceAuthClient = class {
       if (state.status !== "connected") return void this.connect();
       const external = isExternal(state);
       closeMenu = openAccountMenu(button, {
-        label: external ? state.user.name : state.user.email || state.user.phoneNumber || "Connected",
+        label: external ? state.user.name : state.user.email || state.user.phoneNumber || kitText(__privateGet(this, _language), "connected"),
         address: state.address,
         onExport: external ? void 0 : () => this.exportPrivateKey(),
         onSignOut: () => void this.signOut(),
-        onClose: () => closeMenu = null
+        onClose: () => closeMenu = null,
+        language: __privateGet(this, _language)
       });
     });
     this.onAuthStateChange(paint);
+    __privateGet(this, _languageListeners).add(() => paint(lastSession));
     return this.getSession().then((session) => {
       paint(session);
       return session;
@@ -1370,6 +1716,8 @@ _attribution = new WeakMap();
 _playblockApiUrl = new WeakMap();
 _fetch2 = new WeakMap();
 _uiConfig = new WeakMap();
+_language = new WeakMap();
+_languageListeners = new WeakMap();
 _channel2 = new WeakMap();
 _listeners2 = new WeakMap();
 _events = new WeakMap();
@@ -1424,6 +1772,7 @@ connect_fn = function(target) {
         walletOrigin: __privateGet(this, _walletOrigin),
         theme: __privateMethod(this, _PlaynanceAuthClient_instances, dialogTheme_fn).call(this),
         design: __privateGet(this, _uiConfig).design,
+        language: __privateGet(this, _language),
         ...target,
         signInWindow,
         onWindowSent: () => {
@@ -1567,7 +1916,17 @@ ensurePlayblock_fn = async function() {
       // MetaMask and Coinbase have no Playnance identity token; the signature proves the wallet.
       idToken: account ? __privateGet(this, _token)?.idToken : void 0,
       sign: async (message) => await this.provider.request({ method: "personal_sign", params: [toHex(message), state.address] }),
-      fetch: __privateGet(this, _fetch2)
+      fetch: __privateGet(this, _fetch2),
+      report: (failure2) => {
+        void __privateGet(this, _channel2).send({
+          type: "client_problem",
+          source: "playblock",
+          step: failure2.step,
+          status: failure2.status,
+          ...failure2.detail ? { detail: failure2.detail } : {}
+        }).catch(() => {
+        });
+      }
     });
     __privateSet(this, _playblockRequest, request);
   }
@@ -1781,11 +2140,14 @@ function init(options) {
   return new PlaynanceAuthClient(options);
 }
 export {
+  DEFAULT_LANGUAGE,
+  LANGUAGES,
   PLAYBLOCK,
   PlaynanceAuthClient,
   ProviderRpcError,
   WalletProvider,
   formatUnits,
   init,
+  normalizeLanguage,
   parseUnits
 };
