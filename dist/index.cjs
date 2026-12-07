@@ -35,7 +35,7 @@ var __privateWrapper = (obj, member, setter, getter) => ({
   }
 });
 
-// authentication/wallet/kit/src/index.ts
+// src/index.ts
 var index_exports = {};
 __export(index_exports, {
   DEFAULT_LANGUAGE: () => DEFAULT_LANGUAGE,
@@ -51,7 +51,7 @@ __export(index_exports, {
 });
 module.exports = __toCommonJS(index_exports);
 
-// authentication/wallet/kit/src/protocol.ts
+// src/protocol.ts
 var NAMESPACE = "playnance-wallet";
 var PROTOCOL_VERSION = 1;
 var FRAME_NAME = "playnance-wallet-frame";
@@ -81,7 +81,7 @@ var ERRORS = {
   internal: -32603
 };
 
-// authentication/wallet/kit/src/channel.ts
+// src/channel.ts
 var ProviderRpcError = class extends Error {
   constructor(code, message, data) {
     super(message);
@@ -175,7 +175,7 @@ function randomId() {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// authentication/wallet/kit/src/playblock.ts
+// src/playblock.ts
 var PLAYBLOCK = {
   chainId: 1829,
   name: "Playblock",
@@ -217,7 +217,7 @@ function encodeBalanceOf(owner) {
   return `0x70a08231${word(owner.slice(2))}`;
 }
 
-// authentication/wallet/kit/src/injected.ts
+// src/injected.ts
 var REJECTED = "The wallet was closed before an account was chosen.";
 function externalWalletLabel(wallet) {
   return wallet === "metamask" ? "MetaMask" : "Coinbase Wallet";
@@ -351,7 +351,7 @@ function readable(error, fallback) {
   return clean;
 }
 
-// authentication/wallet/kit/src/playblock-signin.ts
+// src/playblock-signin.ts
 var PLAYBLOCK_CUSTOMER_API = "https://api.playblock.io/v2/customer";
 var ATTRIBUTION_KEYS = ["clientId", "sessionId", "fbclid", "fbp", "scid", "scClickId", "tblci", "pwaId"];
 function attributionFields(attribution) {
@@ -445,7 +445,7 @@ async function playblockSignIn(request) {
   return { accessToken, profile: record(answer?.profile), meta: record(answer?.meta) };
 }
 
-// authentication/wallet/kit/src/languages.ts
+// src/languages.ts
 var LANGUAGES = [
   "en",
   "es",
@@ -479,7 +479,7 @@ function normalizeLanguage(value) {
   return LANGUAGES.includes(named) ? named : DEFAULT_LANGUAGE;
 }
 
-// authentication/wallet/kit/src/provider.ts
+// src/provider.ts
 var REFUSED = /* @__PURE__ */ new Set([
   "eth_private_key",
   "private_key",
@@ -496,6 +496,10 @@ var REFUSED = /* @__PURE__ */ new Set([
 ]);
 var READ_PREFIXES = ["eth_", "net_", "web3_"];
 var RATE_LIMIT_WAITS_MS = [500, 1500, 3e3];
+var FEE_SYMBOLS = /* @__PURE__ */ new Set(["USDP", "GCOIN"]);
+var TRANSFER_SELECTOR = "a9059cbb";
+var RECEIPT_POLL_MS = 2e3;
+var RECEIPT_WAIT_MS = 5 * 60 * 1e3;
 var EXTERNAL_FORWARDED = /* @__PURE__ */ new Set([
   "personal_sign",
   "eth_signTypedData_v4",
@@ -504,7 +508,7 @@ var EXTERNAL_FORWARDED = /* @__PURE__ */ new Set([
   "wallet_switchEthereumChain",
   "wallet_addEthereumChain"
 ]);
-var _channel, _chains, _connect, _fetch, _listeners, _state, _chain, _rpcId, _external, _WalletProvider_instances, address_fn, connected_fn, requireChain_fn, switchChain_fn, prepare_fn, sign_fn, rpc_fn, emit_fn;
+var _channel, _chains, _connect, _fetch, _listeners, _state, _chain, _rpcId, _external, _WalletProvider_instances, address_fn, connected_fn, requireChain_fn, switchChain_fn, prepare_fn, feeTransfer_fn, sendWithFee_fn, waitForReceipt_fn, sign_fn, rpc_fn, emit_fn;
 var WalletProvider = class {
   constructor(options) {
     __privateAdd(this, _WalletProvider_instances);
@@ -598,7 +602,10 @@ var WalletProvider = class {
       case "eth_signTransaction":
         return __privateMethod(this, _WalletProvider_instances, sign_fn).call(this, await __privateMethod(this, _WalletProvider_instances, prepare_fn).call(this, params[0]));
       case "eth_sendTransaction": {
-        const signed = await __privateMethod(this, _WalletProvider_instances, sign_fn).call(this, await __privateMethod(this, _WalletProvider_instances, prepare_fn).call(this, params[0]));
+        const prepared = await __privateMethod(this, _WalletProvider_instances, prepare_fn).call(this, params[0]);
+        const fee = __privateMethod(this, _WalletProvider_instances, feeTransfer_fn).call(this, prepared);
+        if (fee) return __privateMethod(this, _WalletProvider_instances, sendWithFee_fn).call(this, prepared, fee);
+        const signed = await __privateMethod(this, _WalletProvider_instances, sign_fn).call(this, prepared);
         return __privateMethod(this, _WalletProvider_instances, rpc_fn).call(this, "eth_sendRawTransaction", [signed]);
       }
     }
@@ -698,6 +705,76 @@ prepare_fn = async function(input) {
   }
   return tx;
 };
+/**
+ * The USDP or GCOIN a prepared transaction sends, when it is a plain
+ * `transfer` of one of this chain's fee tokens with no native coin. Null for
+ * anything else: those are signed and sent as before, with no fee.
+ */
+feeTransfer_fn = function(tx) {
+  if (tx.value !== void 0 && BigInt(tx.value) !== 0n) return null;
+  const to = typeof tx.to === "string" ? tx.to.toLowerCase() : "";
+  const token = (__privateMethod(this, _WalletProvider_instances, requireChain_fn).call(this).tokens ?? []).find(
+    (item) => item.address.toLowerCase() === to && FEE_SYMBOLS.has(item.symbol.toUpperCase())
+  );
+  if (!token) return null;
+  const data = String(tx.data ?? tx.input ?? "");
+  if (!new RegExp(`^0x${TRANSFER_SELECTOR}[0-9a-fA-F]{128}$`).test(data)) return null;
+  const amount = BigInt(`0x${data.slice(74)}`);
+  if (amount === 0n) return null;
+  return { symbol: token.symbol.toUpperCase(), token, amount };
+};
+sendWithFee_fn = async function(transfer, fee) {
+  const quote = await __privateGet(this, _channel).send({
+    type: "transfer_fee",
+    token: fee.symbol,
+    amount: fee.amount.toString()
+  });
+  if (quote.feeAmount === "0") {
+    const signed = await __privateMethod(this, _WalletProvider_instances, sign_fn).call(this, transfer);
+    return await __privateMethod(this, _WalletProvider_instances, rpc_fn).call(this, "eth_sendRawTransaction", [signed]);
+  }
+  const feeTx = await __privateMethod(this, _WalletProvider_instances, prepare_fn).call(this, {
+    from: transfer.from,
+    to: fee.token.address,
+    data: encodeTransfer(quote.recipient, BigInt(quote.feeAmount)),
+    value: "0x0",
+    chainId: transfer.chainId,
+    nonce: toHex2(BigInt(transfer.nonce) + 1n)
+  });
+  const [signedTransfer, signedFee] = await __privateGet(this, _channel).send({
+    type: "sign_transfer_with_fee",
+    quoteId: quote.quoteId,
+    params: [transfer, feeTx]
+  });
+  const hash = await __privateMethod(this, _WalletProvider_instances, rpc_fn).call(this, "eth_sendRawTransaction", [signedTransfer]);
+  const receipt = await __privateMethod(this, _WalletProvider_instances, waitForReceipt_fn).call(this, hash);
+  if (receipt.status !== "0x1") {
+    throw new ProviderRpcError(ERRORS.internal, "The transfer failed on the chain, so no fee was sent");
+  }
+  try {
+    await __privateMethod(this, _WalletProvider_instances, rpc_fn).call(this, "eth_sendRawTransaction", [signedFee]);
+  } catch {
+    throw new ProviderRpcError(
+      ERRORS.internal,
+      `The transfer ${hash} is confirmed, but its fee could not be sent. Contact support with this hash`
+    );
+  }
+  return hash;
+};
+waitForReceipt_fn = async function(hash) {
+  const deadline = Date.now() + RECEIPT_WAIT_MS;
+  for (; ; ) {
+    const receipt = await __privateMethod(this, _WalletProvider_instances, rpc_fn).call(this, "eth_getTransactionReceipt", [hash]);
+    if (receipt) return receipt;
+    if (Date.now() > deadline) {
+      throw new ProviderRpcError(
+        ERRORS.internal,
+        `The transfer ${hash} is not confirmed yet, so its fee has not been sent`
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, RECEIPT_POLL_MS));
+  }
+};
 sign_fn = function(tx) {
   return __privateGet(this, _channel).send({ type: "sign", method: "eth_signTransaction", params: [tx] });
 };
@@ -750,7 +827,7 @@ function normalizeQuantity(value) {
   throw new ProviderRpcError(ERRORS.invalidParams, "Transaction quantities must be hex strings");
 }
 
-// authentication/wallet/kit/src/texts.ts
+// src/texts.ts
 var TEXTS = {
   en: {
     connect: "Connect",
@@ -1021,7 +1098,7 @@ function kitText(language, id) {
   return (TEXTS[language] ?? TEXTS[DEFAULT_LANGUAGE])[id];
 }
 
-// authentication/wallet/kit/src/ui.ts
+// src/ui.ts
 function setLanguageParam(query, language) {
   if (language && language !== DEFAULT_LANGUAGE) query.set("lang", language);
 }
@@ -1438,7 +1515,7 @@ function openAccountMenu(anchor, options) {
   return close;
 }
 
-// authentication/wallet/kit/src/client.ts
+// src/client.ts
 var METHODS = {
   google: "google",
   email_passwordless: "email",
@@ -2194,7 +2271,7 @@ function writeExternal(value) {
   }
 }
 
-// authentication/wallet/kit/src/index.ts
+// src/index.ts
 function init(options) {
   return new PlaynanceAuthClient(options);
 }

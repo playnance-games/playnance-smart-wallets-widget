@@ -79,6 +79,26 @@ export type KitRequest = {
     method: SignMethod;
     params: unknown[];
 }
+/**
+ * The fee on a plain USDP or GCOIN transfer of `amount` base units. The frame
+ * quotes it and keeps the quote for a short time (`quoteId`).
+ */
+ | {
+    type: "transfer_fee";
+    token: "USDP" | "GCOIN";
+    amount: string;
+}
+/**
+ * Signs a plain USDP or GCOIN transfer and its fee in one approval. `params`
+ * is [transfer, fee transfer], both as eth_signTransaction takes them; the fee
+ * transfer's nonce is the transfer's nonce + 1. `quoteId` is the frame's quote
+ * for the fee. Resolves with the two signed transactions, in the same order.
+ */
+ | {
+    type: "sign_transfer_with_fee";
+    quoteId: string;
+    params: [unknown, unknown];
+}
 /** The user closed the confirmation window without deciding. */
  | {
     type: "cancel";
